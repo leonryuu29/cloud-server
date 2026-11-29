@@ -1,20 +1,19 @@
-"""邮件门铃：系统 cron 每小时跑一次（德国 7:00–23:59），不用 AI。
+"""邮件门铃：系统 cron 每 10 分钟跑一次（德国 7:00–23:59），不用 AI。
 只「看一眼」有没有 48 小时内的新邮件（不推进位置）；有才叫醒大肥鱼的「重要邮件」任务，
 由大肥鱼调用 new_emails 判断重要不重要，重要的才发给主人。没新邮件 → 什么都不做，不花 token。
-刹车：同一批新邮件只叫醒一次（记下叫醒时邮箱里最大的编号）。"""
+刹车：同一批新邮件只叫醒一次（用文件夹、UIDVALIDITY 和 UID 去重）。"""
 import datetime as dt
 import json
-import pathlib
 import sqlite3
 import sys
 from zoneinfo import ZoneInfo
 
-sys.path.insert(0, "/root/dafeiyu-mcp")
-import server                      # noqa: E402  复用 _mail_scan
-from watchdog import run_job_now, trim   # noqa: E402  复用本机令牌
+import server
+from runtime_paths import ASTRBOT_DB, HOME
+from watchdog import run_job_now, trim
 
-STATE = pathlib.Path("/root/dafeiyu-mcp/mail_check_state.json")
-LOG = pathlib.Path("/root/dafeiyu-mcp/mail_check.log")
+STATE = HOME / "mail_check_state.json"
+LOG = HOME / "mail_check.log"
 JOB_NAME = "重要邮件"
 
 
@@ -40,7 +39,7 @@ def is_noise(sender: str) -> bool:
 def main(force: bool = False):
     if not force and not 7 <= dt.datetime.now(ZoneInfo("Europe/Berlin")).hour <= 23:
         return
-    found, skipped = server._mail_scan(advance=False)
+    found, skipped = server._mail_scan(advance=False, initialize=True)
     if not found:
         return
     worth = [m for m in found if not is_noise(m["from"])]
@@ -50,10 +49,10 @@ def main(force: bool = False):
         log(f"邮件门铃：{len(found)} 封全是广告/通知，直接跳过（没叫醒大肥鱼）")
         return
     st = json.loads(STATE.read_text()) if STATE.exists() else {}
-    sig = f"{len(found)}|{found[-1]['subject']}|{found[-1]['date']}"
+    sig = [[m["folder"], m["validity"], m["uid"]] for m in found]
     if st.get("last_sig") == sig and not force:
         return                                    # 这批已经叫醒过了（大肥鱼没处理就留给日志排查，不反复花钱）
-    con = sqlite3.connect("file:/root/astrbot/data/data_v4.db?mode=ro", uri=True)
+    con = sqlite3.connect(f"file:{ASTRBOT_DB}?mode=ro", uri=True)
     row = con.execute("select job_id from cron_jobs where name=?", (JOB_NAME,)).fetchone()
     con.close()
     if not row:
@@ -66,7 +65,7 @@ def main(force: bool = False):
 
 def beat(error: str | None):
     """心跳：每次运行都记一下（时间 + 有没有出错），验收靠它发现“门铃静悄悄地坏了”。"""
-    hb = pathlib.Path("/root/dafeiyu-mcp/mail_check_heartbeat.json")
+    hb = HOME / "mail_check_heartbeat.json"
     hb.write_text(json.dumps({"at": dt.datetime.now(dt.timezone.utc).isoformat(), "error": error}, ensure_ascii=False))
 
 

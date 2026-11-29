@@ -1,0 +1,8 @@
+[Unit]
+Description=Watch for completed Dafeiyu desktop tasks
+
+[Path]
+PathChanged=/var/lib/dafeiyu-queue/report.request
+
+[Install]
+WantedBy=multi-user.target

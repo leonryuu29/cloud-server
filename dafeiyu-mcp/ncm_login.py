@@ -1,13 +1,12 @@
 """网易云扫码登录：生成二维码图片 -> 等主人用网易云 App 扫码确认 -> 把登录态保存到服务器（权限 600）。
 用法：python ncm_login.py   （会一直等，最多 5 分钟；状态写到 ncm_login.status）"""
-import pathlib
 import time
 
 import pyncm
 import qrcode
 from pyncm.apis import login
 
-HOME = pathlib.Path("/root/dafeiyu-mcp")
+from runtime_paths import HOME
 SESSION = HOME / "netease_session.txt"
 STATUS = HOME / "ncm_login.status"
 QR = HOME / "netease_qr.png"

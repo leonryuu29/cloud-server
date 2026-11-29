@@ -7,7 +7,7 @@ $name = 'astrbot-' + (Get-Date -Format 'yyyyMMdd-HHmm') + '.tar.gz'
 $out  = Join-Path $dir $name
 
 & ssh -o BatchMode=yes -o ConnectTimeout=20 ecs '/usr/local/bin/astrbot-backup' *>> $log
-& scp -o BatchMode=yes -o ConnectTimeout=20 'ecs:/root/backups/latest.tar.gz' $out *>> $log
+& scp -o BatchMode=yes -o ConnectTimeout=20 'ecs:/var/backups/astrbot/latest.tar.gz' $out *>> $log
 
 if ((Test-Path $out) -and ((Get-Item $out).Length -gt 0)) {
     Add-Content $log "$(Get-Date -Format s) OK $name"
