@@ -1,15 +1,18 @@
-// Register dafeiyu MCP (over ssh, role=pc) in Codex and Claude Desktop. Backs up both configs first.
+// Register the SSH-forced desktop MCP command in Codex and Claude Desktop.
 const fs = require("fs"), path = require("path"), os = require("os"), { execSync } = require("child_process");
 const home = os.homedir();
 const ssh = execSync("where ssh").toString().split(/\r?\n/)[0].trim();
-const remote = "DAFEIYU_ROLE=pc /root/.local/share/uv/tools/astrbot/bin/python /root/dafeiyu-mcp/server.py";
-const args = ["-o", "BatchMode=yes", "-o", "ServerAliveInterval=30", "ecs", remote];
+const args = ["-T", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "ServerAliveInterval=30", "dafeiyu-pc@ecs-dafeiyu"];
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 console.log("ssh:", ssh);
 
 // Codex: ~/.codex/config.toml
 const codex = path.join(home, ".codex", "config.toml");
 let t = fs.readFileSync(codex, "utf8");
+const registered = t.match(/^\[mcp_servers\.dafeiyu\][ \t]*\r?$(?:\n(?![ \t]*\[)[^\n]*)*/m)?.[0];
+if (registered !== undefined && !registered.includes(JSON.stringify(args[args.length - 1]))) {
+  throw new Error("Remove the old [mcp_servers.dafeiyu] entry before registering the dedicated SSH account.");
+}
 fs.copyFileSync(codex, codex + ".bak-" + stamp);
 if (t.includes("[mcp_servers.dafeiyu]")) {
   console.log("codex: already registered");

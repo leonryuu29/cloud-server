@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# 大肥鱼验收脚本：只读，1 分钟内跑完。用法：bash /root/dafeiyu-mcp/acceptance.sh
+# 大肥鱼验收脚本：只读，1 分钟内跑完。用法：bash /opt/dafeiyu-mcp/acceptance.sh
 # 每一项输出 [PASS] / [WARN] / [FAIL]，最后给总结。
-PY=/root/.local/share/uv/tools/astrbot/bin/python
-cd /root/dafeiyu-mcp
+PY=/opt/astrbot-venv/bin/python
+cd /var/lib/dafeiyu
 $PY - <<'EOF'
 import datetime as dt, json, os, pathlib, sqlite3, stat, subprocess, sys
 from zoneinfo import ZoneInfo
-sys.path.insert(0, "/root/dafeiyu-mcp")
+sys.path.insert(0, "/opt/dafeiyu-mcp")
 B, U = ZoneInfo("Europe/Berlin"), dt.timezone.utc
 now = dt.datetime.now(U)
 res = []
@@ -32,7 +32,7 @@ need = ["astrbot-backup", "dafeiyu-images", "dafeiyu-music", "dafeiyu-watchdog",
 have = os.listdir("/etc/cron.d")
 miss = [n for n in need if n not in have]
 check("自动化", "系统 cron", not miss, "5 个都在" if not miss else f"缺 {miss}")
-con = sqlite3.connect("file:/root/astrbot/data/data_v4.db?mode=ro", uri=True)
+con = sqlite3.connect("file:/var/lib/astrbot/data/data_v4.db?mode=ro", uri=True)
 jobs = con.execute("select name, enabled, timezone, last_error, last_run_at from cron_jobs").fetchall()
 en = [j for j in jobs if j[1]]
 check("自动化", "定时推送", len(en) >= 11 and all(j[2] == "Europe/Berlin" for j in en),
@@ -43,14 +43,16 @@ mailjob = [j for j in jobs if j[0] == "重要邮件"]
 check("自动化", "重要邮件任务", bool(mailjob) and not mailjob[0][1], "存在，不启用（由门铃叫醒）")
 pcjob = [j for j in jobs if j[0] == "电脑任务汇报"]
 check("协作", "电脑任务汇报", bool(pcjob) and not pcjob[0][1], "存在，不启用（由 pc_task_done 叫醒）")
-q = json.loads(pathlib.Path("data/pc_tasks.json").read_text(encoding="utf-8")) if pathlib.Path("data/pc_tasks.json").exists() else []
+from pc_queue import read_tasks
+q = read_tasks()
 cnt = {s: sum(t["status"] == s for t in q) for s in ("pending", "claimed", "done")}
 stuck = [t["id"] for t in q if t["status"] == "done" and not t.get("reported")]
 check("协作", "电脑任务队列", not stuck, f"待领取 {cnt['pending']} · 进行中 {cnt['claimed']} · 已完成 {cnt['done']}"
       + (f" · 完成了但没汇报：{stuck}" if stuck else ""), warn=True)
-import os as _os
-pc_tools = sh("cd /root/dafeiyu-mcp && DAFEIYU_ROLE=pc /root/.local/share/uv/tools/astrbot/bin/python -c \"import asyncio,server;print(sorted(t.name for t in asyncio.run(server.mcp.list_tools()) if t.name.startswith('pc_')))\"")
-check("协作", "电脑端工具", "pc_task_done" in pc_tools and "pc_task_add" not in pc_tools, pc_tools)
+import asyncio
+from pc_server import mcp as pc_mcp
+pc_tools = {tool.name for tool in asyncio.run(pc_mcp.list_tools())}
+check("协作", "电脑端工具", pc_tools == {"pc_task_list", "pc_task_claim", "pc_task_done"}, str(sorted(pc_tools)))
 
 # 3 送达：过去 24h 每条推送
 sent_ok, sent_bad = 0, []
@@ -74,10 +76,10 @@ check("自愈", "24h 自动修复", True, f"{fixes} 次")
 # 5 邮件
 import server
 try:
-    f, s = server._mail_scan(advance=False)
-    check("邮件", "WEB.DE 登录", True, f"正常，待处理 {len(f)} 封（只看不推进）")
+    f, s = server._mail_scan(advance=False, require_cursor=True)
+    check("邮件", "IMAP 登录和游标", True, f"正常，待处理 {len(f)} 封（只看不推进）")
 except Exception as e:
-    check("邮件", "WEB.DE 登录", False, str(e)[:80])
+    check("邮件", "IMAP 登录和游标", False, str(e)[:80])
 hbp = pathlib.Path("mail_check_heartbeat.json")
 if hbp.exists():
     hb = json.loads(hbp.read_text(encoding="utf-8"))
@@ -95,7 +97,7 @@ check("数据", "图库", pool >= 6, f"{pool} 张")
 rows = int(sh("wc -l < data/week_record.csv") or 0)
 check("数据", "听歌快照", rows > 1, f"{rows - 1} 行")
 check("数据", "网易云登录", pathlib.Path("netease_session.txt").exists(), "有效" if pathlib.Path("netease_session.txt").exists() else "过期")
-bk = sh("ls -t /root/backups/astrbot-*.tar.gz | head -1")
+bk = sh("ls -t /var/backups/astrbot/astrbot-*.tar.gz | head -1")
 bk_age = (now.timestamp() - os.path.getmtime(bk)) / 86400 if bk else 99
 check("数据", "最近备份", bk_age < 8, f"{os.path.basename(bk)}（{bk_age:.1f} 天前）")
 
@@ -106,7 +108,7 @@ port = sh("ss -ltn | grep -c '0.0.0.0:6185'")
 check("安全", "后台不对外", port == "0", "6185 只监听本机" if port == "0" else "6185 对外开放！")
 
 # 8 成本
-cfgc = json.load(open("/root/astrbot/data/cmd_config.json", encoding="utf-8-sig"))["agent_runner"]["config"]["compression"]
+cfgc = json.load(open("/var/lib/astrbot/data/cmd_config.json", encoding="utf-8-sig"))["agent_runner"]["config"]["compression"]
 check("成本", "上下文上限", cfgc.get("max_turns", -1) > 0, f"最近 {cfgc.get('max_turns')} 轮")
 day = (now - dt.timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")
 r = con.execute("select count(*), coalesce(sum(token_input_other),0), coalesce(sum(token_input_cached),0), coalesce(sum(token_output),0) "

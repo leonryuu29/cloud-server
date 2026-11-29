@@ -1,25 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd /root/dafeiyu-mcp
-chmod 700 /root/dafeiyu-mcp
-[ -f config.json ] || echo '{"bili_ups": []}' > config.json
-chmod 600 config.json
-cp /root/astrbot/data/mcp_server.json /root/astrbot/data/mcp_server.json.bak
-python3 - <<'EOF'
+cd /opt/dafeiyu-mcp
+PY=/opt/astrbot-venv/bin/python
+sudo -u astrbot "$PY" -c 'from owner_access import require_owner_session; require_owner_session()'
+sudo -u astrbot "$PY" - <<'EOF'
 import json
-p = "/root/astrbot/data/mcp_server.json"
-d = json.load(open(p, encoding="utf-8-sig"))
+import shutil
+from mail_imap import write_private_json
+from runtime_paths import ASTRBOT_DATA
+
+p = ASTRBOT_DATA / "mcp_server.json"
+d = {}
+if p.exists():
+    d = json.loads(p.read_text(encoding="utf-8-sig"))
+    shutil.copy2(p, p.with_suffix(".json.bak"))
 d.setdefault("mcpServers", {})["dafeiyu"] = {
-    "command": "/root/.local/share/uv/tools/astrbot/bin/python",
-    "args": ["/root/dafeiyu-mcp/server.py"],
+    "command": "/opt/astrbot-venv/bin/python",
+    "args": ["/opt/dafeiyu-mcp/server.py"],
     "active": True,
 }
-json.dump(d, open(p, "w", encoding="utf-8"), ensure_ascii=False, indent=4)
-print(open(p).read())
+write_private_json(p, d)
 EOF
-# 图库每 4 小时补货一次
-echo '17 */4 * * * root /root/.local/share/uv/tools/astrbot/bin/python /root/dafeiyu-mcp/fetch_images.py >> /root/dafeiyu-mcp/fetch.log 2>&1' > /etc/cron.d/dafeiyu-images
-chmod 644 /etc/cron.d/dafeiyu-images
 systemctl restart astrbot
 sleep 20
 systemctl is-active astrbot

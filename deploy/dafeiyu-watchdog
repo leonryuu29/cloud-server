@@ -1,0 +1,1 @@
+*/10 * * * * astrbot umask 077; flock -n /var/lib/dafeiyu/watchdog.lock timeout 120 nice -n 10 /opt/astrbot-venv/bin/python /opt/dafeiyu-mcp/watchdog.py >> /var/lib/dafeiyu/watchdog.cron.log 2>&1

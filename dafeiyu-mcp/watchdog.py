@@ -11,16 +11,19 @@ import json
 import pathlib
 import sqlite3
 import subprocess
+import sys
 import urllib.request
+from contextlib import closing
 from zoneinfo import ZoneInfo
 
 import jwt
 
-HOME = pathlib.Path("/root/dafeiyu-mcp")
+from owner_access import require_owner_session
+from pc_queue import read_tasks
+from runtime_paths import ASTRBOT_CONFIG, ASTRBOT_DB, ASTRBOT_TEMP, HOME
+
 STATE = HOME / "watchdog_state.json"
 LOG = HOME / "watchdog.log"
-DB = "/root/astrbot/data/data_v4.db"
-CFG = "/root/astrbot/data/cmd_config.json"
 CST, BERLIN, UTC = ZoneInfo("Asia/Shanghai"), ZoneInfo("Europe/Berlin"), dt.timezone.utc
 now = dt.datetime.now(UTC)
 
@@ -52,7 +55,7 @@ def sent_between(t0: dt.datetime, minutes: int = 5) -> bool:
 
 
 def run_job_now(job_id: str) -> str:
-    dash = json.load(open(CFG, encoding="utf-8-sig"))["dashboard"]
+    dash = json.load(open(ASTRBOT_CONFIG, encoding="utf-8-sig"))["dashboard"]
     token = jwt.encode({"username": dash.get("username", "astrbot"), "auth_source": "watchdog",
                         "exp": now + dt.timedelta(minutes=5)}, dash["jwt_secret"], algorithm="HS256")
     port = dash.get("port", 6185)
@@ -64,7 +67,7 @@ def run_job_now(job_id: str) -> str:
 
 def check_pushes(state: dict):
     retried = state.setdefault("retried", {})       # job_id -> {"orig": 原运行时间, "at": 补发时间}
-    con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+    con = sqlite3.connect(f"file:{ASTRBOT_DB}?mode=ro", uri=True)
     jobs = con.execute("select job_id, name, last_run_at from cron_jobs where enabled=1").fetchall()
     con.close()
     for job_id, name, last in jobs:
@@ -95,7 +98,7 @@ def check_pushes(state: dict):
 
 def record_retry_runs(state: dict):
     """补发触发后，任务的 last_run_at 会变成补发那次的时间，记下来以便下一轮核对。"""
-    con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+    con = sqlite3.connect(f"file:{ASTRBOT_DB}?mode=ro", uri=True)
     for job_id, rec in state.get("retried", {}).items():
         if rec.get("at") is None:
             row = con.execute("select last_run_at from cron_jobs where job_id=?", (job_id,)).fetchone()
@@ -104,9 +107,14 @@ def record_retry_runs(state: dict):
     con.close()
 
 
+def restart_astrbot():
+    subprocess.run(["/usr/bin/sudo", "-n", "/usr/bin/systemctl", "restart", "astrbot.service"],
+                   check=True, timeout=60)
+
+
 def self_heal(state: dict):
     if sh("systemctl is-active astrbot") != "active":
-        sh("systemctl restart astrbot")
+        restart_astrbot()
         log("AstrBot 没在运行，已重启")
         return
     boot = sh("journalctl -u astrbot --no-pager | grep -n 'AstrBot started' | tail -1 | cut -d: -f1")
@@ -117,7 +125,7 @@ def self_heal(state: dict):
         last_fix = state.get("mcp_restart_at")
         if tail == "0" and started_long_ago and (not last_fix or now - dt.datetime.fromisoformat(last_fix) > dt.timedelta(hours=1)):
             state["mcp_restart_at"] = now.isoformat()
-            sh("systemctl restart astrbot")
+            restart_astrbot()
             log("MCP 工具箱没连上，已重启 AstrBot")
     def _unsent(p):
         try:
@@ -125,13 +133,13 @@ def self_heal(state: dict):
         except Exception:
             return False
     pending = sum(1 for p in (HOME / "images").glob("*.json") if _unsent(p))
-    if pending < 6 and not sh("pgrep -f 'python /root/dafeiyu-mcp/fetch_[i]mages'"):
-        subprocess.Popen(["/root/.local/share/uv/tools/astrbot/bin/python", str(HOME / "fetch_images.py")],
+    if pending < 6 and not sh("pgrep -f 'python /opt/dafeiyu-mcp/fetch_[i]mages'"):
+        subprocess.Popen([sys.executable, str(pathlib.Path(__file__).with_name("fetch_images.py"))],
                          stdout=open(HOME / "fetch.log", "a"), stderr=subprocess.STDOUT)
         log(f"图库只剩 {pending} 张，已开始补货")
     use = int(sh("df --output=pcent / | tail -1 | tr -dc 0-9") or 0)
     if use > 90:
-        sh("find /root/astrbot/data/temp -name 'dafeiyu_*' -mtime +3 -delete")
+        sh(f"find {ASTRBOT_TEMP} -name 'dafeiyu_*' -mtime +3 -delete")
         log(f"磁盘 {use}%，已清理 3 天前的临时图片")
 
 
@@ -166,5 +174,19 @@ def main():
     trim(HOME / "watchdog.cron.log")
 
 
+def report_pc_tasks():
+    require_owner_session()
+    if not any(task["status"] == "done" and not task.get("reported") for task in read_tasks()):
+        return
+    with closing(sqlite3.connect(f"file:{ASTRBOT_DB}?mode=ro", uri=True)) as con:
+        row = con.execute("select job_id from cron_jobs where name=?", ("电脑任务汇报",)).fetchone()
+    if not row:
+        raise RuntimeError("找不到「电脑任务汇报」任务")
+    run_job_now(row[0])
+
+
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--report-pc-tasks"]:
+        report_pc_tasks()
+    else:
+        main()

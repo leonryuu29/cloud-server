@@ -2,27 +2,24 @@
 给 AstrBot 用（stdio），以后也可以给 Claude / Codex 用。
 工具都是只读或者只碰自己目录的，不提供执行任意命令的能力。"""
 import datetime as dt
-import email
-import email.header
-import email.utils
-import imaplib
 import json
+import os
 import pathlib
 import re
 import shutil
 import sqlite3
 import subprocess
+from contextlib import closing
 from zoneinfo import ZoneInfo
 
 from mcp.server.fastmcp import FastMCP
 
 import bili
+from mail_imap import scan_mail
+from owner_access import require_owner_session
+from pc_queue import edit_tasks, now_berlin, read_tasks
+from runtime_paths import ASTRBOT_DB, ASTRBOT_TEMP, CONFIG, HOME, STATE
 
-HOME = pathlib.Path("/root/dafeiyu-mcp")
-CONFIG = HOME / "config.json"          # UP 主列表、邮箱配置（含授权码，权限 600）
-STATE = HOME / "state.json"            # 记录看到哪儿了（邮件 UID、推过的视频）
-ASTRBOT_DB = "/root/astrbot/data/data_v4.db"
-ASTRBOT_TEMP = pathlib.Path("/root/astrbot/data/temp")   # AstrBot 允许发送这里的本地文件
 BERLIN = ZoneInfo("Europe/Berlin")
 
 mcp = FastMCP("dafeiyu")
@@ -54,7 +51,7 @@ def server_status() -> str:
         f"磁盘: {disk}",
         f"AstrBot 服务: {sh('systemctl is-active astrbot')}",
         f"最近 24 小时 AstrBot 报错行数: {sh('journalctl -u astrbot --since -24h --no-pager | grep -c ERRO')}",
-        f"最近一次备份: {sh('ls -t /root/backups/astrbot-*.tar.gz 2>/dev/null | head -1 | xargs -r basename')}",
+        f"最近一次备份: {sh('ls -t /var/backups/astrbot/astrbot-*.tar.gz 2>/dev/null | head -1 | xargs -r basename')}",
     ])
 
 
@@ -148,7 +145,7 @@ def daily_gallery(count: int = 10) -> str:
         return "图库暂时空了（后台每 4 小时补货），今天先不发图。"
     ASTRBOT_TEMP.mkdir(parents=True, exist_ok=True)
     today = dt.datetime.now(BERLIN).strftime("%m月%d日")
-    out = cards.gallery([pathlib.Path(m["file"]) for m in metas],
+    out = cards.gallery([HOME / "images" / pathlib.Path(m["file"]).name for m in metas],
                         ASTRBOT_TEMP / f"dafeiyu_gallery_{dt.datetime.now():%Y%m%d%H%M%S%f}.jpg",
                         f"{today} · 大肥鱼的今日画廊（{len(metas)} 张）")
     chars = {}
@@ -169,7 +166,7 @@ def gallery_images(count: int = 15) -> str:
     ASTRBOT_TEMP.mkdir(parents=True, exist_ok=True)
     lines = []
     for i, m in enumerate(metas, 1):
-        src = pathlib.Path(m["file"])
+        src = HOME / "images" / pathlib.Path(m["file"]).name
         dst = ASTRBOT_TEMP / f"dafeiyu_{src.name}"
         shutil.copy(src, dst)
         lines.append(f"{i}. 图片文件: {dst}（{m['character']}）")
@@ -182,7 +179,7 @@ def anime_image() -> str:
     metas = _take(1)
     if not metas:
         return "图库暂时空了（后台每 4 小时补货）。"
-    src = pathlib.Path(metas[0]["file"])
+    src = HOME / "images" / pathlib.Path(metas[0]["file"]).name
     ASTRBOT_TEMP.mkdir(parents=True, exist_ok=True)
     dst = ASTRBOT_TEMP / f"dafeiyu_{src.name}"
     shutil.copy(src, dst)
@@ -216,7 +213,7 @@ def server_metrics() -> str:
         f"运行时间: {sh('uptime -p')}", f"AstrBot: {sh('systemctl is-active astrbot')}",
         f"24h报错行数: {sh('journalctl -u astrbot --since -24h --no-pager | grep -c ERRO')}",
         f"图库存货: {len(_pending_images())} 张",
-        f"最近备份: {sh('ls -t /root/backups/astrbot-*.tar.gz 2>/dev/null | head -1 | xargs -r basename')}",
+        f"最近备份: {sh('ls -t /var/backups/astrbot/astrbot-*.tar.gz 2>/dev/null | head -1 | xargs -r basename')}",
     ])
 
 
@@ -227,6 +224,16 @@ def _texts(content) -> str:
     return " ".join(c.get("text", "") for c in content if isinstance(c, dict) and c.get("type") == "text")
 
 
+def _owner_history_rows():
+    owner = require_owner_session()
+    platform = owner.split(":", 1)[0]
+    with closing(sqlite3.connect(f"file:{ASTRBOT_DB}?mode=ro", uri=True)) as con:
+        return con.execute(
+            "select content from conversations where platform_id = ? and user_id = ?",
+            (platform, owner),
+        ).fetchall()
+
+
 @mcp.tool()
 def chat_history(date: str = "yesterday") -> str:
     """读取主人在 QQ 上和大肥鱼某一天的聊天记录（德国日期），用来写每日总结。
@@ -234,9 +241,7 @@ def chat_history(date: str = "yesterday") -> str:
     today = dt.datetime.now(BERLIN).date()
     day = {"yesterday": today - dt.timedelta(days=1), "today": today}.get(date) \
         or dt.date.fromisoformat(date)
-    con = sqlite3.connect(f"file:{ASTRBOT_DB}?mode=ro", uri=True)
-    rows = con.execute("select content from conversations where platform_id != 'webchat'").fetchall()
-    con.close()
+    rows = _owner_history_rows()
     lines, current, cnt = [], None, 0
     for (raw,) in rows:
         for m in json.loads(raw or "[]"):
@@ -263,9 +268,7 @@ import report
 
 def _day_messages(day: dt.date) -> list[tuple[dt.datetime, str, str]]:
     """某天（德国日期）的 (时间, user/assistant, 文本) 列表。"""
-    con = sqlite3.connect(f"file:{ASTRBOT_DB}?mode=ro", uri=True)
-    rows = con.execute("select content from conversations where platform_id != 'webchat'").fetchall()
-    con.close()
+    rows = _owner_history_rows()
     out, current = [], None
     for (raw,) in rows:
         for m in json.loads(raw or "[]"):
@@ -539,8 +542,8 @@ def server_report(comment: str = "") -> str:
     jobs = [(n, w, ok) for _, n, w, ok in sorted(rows)]
     con.close()
     pool = len(_pending_images())
-    rows = sh("cat /root/dafeiyu-mcp/data/week_record.csv 2>/dev/null | wc -l")
-    backup = sh("ls -t /root/backups/astrbot-*.tar.gz 2>/dev/null | head -1 | xargs -r basename").replace("astrbot-", "").replace(".tar.gz", "")
+    rows = sh("cat /var/lib/dafeiyu/data/week_record.csv 2>/dev/null | wc -l")
+    backup = sh("ls -t /var/backups/astrbot/astrbot-*.tar.gz 2>/dev/null | head -1 | xargs -r basename").replace("astrbot-", "").replace(".tar.gz", "")
     facts = [("图库存货", f"{pool} 张"), ("24h 报错", f"{errs} 行"), ("听歌快照", f"{max(0, int(rows or 1) - 1)} 行"),
              ("最近备份", backup or "无"), ("网易云登录", "有效" if (HOME / "netease_session.txt").exists() else "未登录"),
              ("自动修复", f"24h {fixes} 次")]
@@ -555,87 +558,13 @@ def server_report(comment: str = "") -> str:
     return f"服务器日报图片: {out}"
 
 
-# ---------------- 邮件（WEB.DE，里面代收着 Gmail） ----------------
-def _dec(s) -> str:
-    out = ""
-    for part, enc in email.header.decode_header(s or ""):
-        out += part.decode(enc or "utf-8", "replace") if isinstance(part, bytes) else part
-    return out
-
-
-def _body(msg) -> str:
-    for part in msg.walk():
-        if part.get_content_type() == "text/plain":
-            payload = part.get_payload(decode=True) or b""
-            return payload.decode(part.get_content_charset() or "utf-8", "replace")
-    for part in msg.walk():
-        if part.get_content_type() == "text/html":
-            html = (part.get_payload(decode=True) or b"").decode(part.get_content_charset() or "utf-8", "replace")
-            return re.sub(r"<[^>]+>", " ", html)
-    return ""
-
-
-def _mail_scan(advance: bool, max_count: int = 15, recent_hours: int = 48) -> tuple[list, int]:
-    """返回 (新邮件列表, 被挡掉的旧邮件数)。advance=True 才推进「已读到哪」的位置。只读邮箱，不标已读。"""
+# ---------------- 邮件 ----------------
+def _mail_scan(advance: bool, max_count: int = 15, *, initialize=False, require_cursor=False):
     cfg = _load(CONFIG, {}).get("mail")
     if not cfg:
-        raise RuntimeError("邮箱还没配置（电脑上运行 set-mail.ps1）")
-    state = _load(STATE, {})
-    pos = state.setdefault("mail_pos", {})
-    cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=recent_hours)
-    found, skipped = [], 0
-    import fcntl
-    lock = open("/tmp/dafeiyu-mail.lock", "w")
-    fcntl.flock(lock, fcntl.LOCK_EX)          # 同一时间只允许一个读邮箱（读完自动释放）
-    state = _load(STATE, {})                   # 拿到锁后重新读一次位置
-    pos = state.setdefault("mail_pos", {})
-    with imaplib.IMAP4_SSL(cfg["host"], 993, timeout=30) as M:
-        M.login(cfg["user"], cfg["password"])
-        for folder in cfg.get("folders", ["INBOX"]):
-            typ, _ = M.select(f'"{folder}"', readonly=True)
-            if typ != "OK":
-                continue
-            validity = M.response("UIDVALIDITY")[1][0].decode()
-            _, data = M.uid("search", None, "ALL")
-            all_uids = [int(u) for u in data[0].split()]
-            if not all_uids:
-                continue
-            key = f"{cfg['user']}/{folder}"
-            rec = pos.get(key)
-            if not rec or rec.get("validity") != validity:      # 第一次 / 邮箱重建：只记位置
-                if advance:
-                    pos[key] = {"validity": validity, "uid": max(all_uids)}
-                continue
-            uids = [u for u in all_uids if u > rec["uid"]]
-            if uids:
-                _, hd = M.uid("fetch", ",".join(map(str, uids[-500:])), "(UID BODY.PEEK[HEADER.FIELDS (DATE)])")
-                recent = []
-                for part in hd:
-                    if not isinstance(part, tuple):
-                        continue
-                    uid = int(re.search(rb"UID (\d+)", part[0]).group(1))
-                    date_s = email.message_from_bytes(part[1])["Date"]
-                    try:
-                        when = email.utils.parsedate_to_datetime(date_s)
-                        when = when if when.tzinfo else when.replace(tzinfo=dt.timezone.utc)
-                    except Exception:
-                        when = None
-                    if when is None or when >= cutoff:
-                        recent.append(uid)
-                    else:
-                        skipped += 1
-                todo = sorted(recent)[:max_count]       # 从早到晚，一次最多 max_count 封
-                for uid in todo:
-                    _, md = M.uid("fetch", str(uid), "(BODY.PEEK[])")
-                    msg = email.message_from_bytes(md[0][1])
-                    found.append({"folder": folder, "from": _dec(msg["From"]), "subject": _dec(msg["Subject"]),
-                                  "date": msg["Date"], "snippet": re.sub(r"\s+", " ", _body(msg))[:300]})
-                if advance:
-                    # 全处理完 → 推进到最新；还有剩的 → 只推进到处理过的最后一封，剩下的下次处理
-                    rec["uid"] = max(uids) if len(recent) <= max_count else todo[-1]
-    if advance:
-        _save_state(state)
-    return found, skipped
+        raise RuntimeError("邮箱还没配置（运行 set_mail.py）")
+    return scan_mail(cfg, advance=advance, initialize=initialize,
+                     max_count=max_count, require_cursor=require_cursor)
 
 
 @mcp.tool()
@@ -644,7 +573,8 @@ def new_emails(max_count: int = 15) -> str:
     只读，不会把邮件标成已读。拿到后请判断哪些重要（成绩、考试、学校/大学通知、银行账单、快递、
     合同/房租/保险、需要主人回复或处理的），只把重要的告诉主人；广告、社交网站通知、促销、订阅推送直接忽略。"""
     try:
-        found, skipped = _mail_scan(advance=ROLE != "pc", max_count=max_count)
+        require_owner_session()
+        found, skipped = _mail_scan(advance=True, max_count=max_count)
     except Exception as e:
         return f"读邮箱失败：{e}"
     if not found:
@@ -653,69 +583,29 @@ def new_emails(max_count: int = 15) -> str:
     more = "（还有更多新邮件，下次检查时继续）" if len(found) >= max_count else ""
     return f"新邮件 {len(found)} 封{more}：\n" + "\n".join(lines)
 
-# ---------------- 电脑协作：任务队列（大肥鱼 ⇄ 电脑上的 Claude Code / Codex） ----------------
-import fcntl as _fcntl
-import os
-ROLE = os.environ.get("DAFEIYU_ROLE", "astrbot")
-PC_TASKS = HOME / "data" / "pc_tasks.json"
-
-
-def _for(role):
-    """只给某个身份注册成工具；另一个身份看不到它。"""
-    return mcp.tool() if ROLE == role else (lambda f: f)
-
-
-def _tasks_edit(fn):
-    """加锁读-改-写任务文件。fn(tasks) 返回结果。"""
-    PC_TASKS.parent.mkdir(parents=True, exist_ok=True)
-    with open("/tmp/dafeiyu-pctasks.lock", "w") as lk:
-        _fcntl.flock(lk, _fcntl.LOCK_EX)
-        tasks = _load(PC_TASKS, [])
-        out = fn(tasks)
-        PC_TASKS.write_text(json.dumps(tasks, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.chmod(PC_TASKS, 0o600)
-        return out
-
-
-def _now_berlin() -> str:
-    return dt.datetime.now(BERLIN).strftime("%Y-%m-%d %H:%M")
-
-
-def _astrbot_run(job_name: str) -> str:
-    """叫 AstrBot 立即执行某个任务（本机现签 5 分钟令牌）。"""
-    import jwt, urllib.request
-    dash = json.load(open("/root/astrbot/data/cmd_config.json", encoding="utf-8-sig"))["dashboard"]
-    tok = jwt.encode({"username": dash.get("username", "astrbot"),
-                      "exp": dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=5)}, dash["jwt_secret"], algorithm="HS256")
-    con = sqlite3.connect(f"file:{ASTRBOT_DB}?mode=ro", uri=True)
-    row = con.execute("select job_id from cron_jobs where name=?", (job_name,)).fetchone()
-    con.close()
-    if not row:
-        return f"找不到任务「{job_name}」"
-    req = urllib.request.Request(f"http://127.0.0.1:{dash.get('port', 6185)}/api/v1/cron/jobs/{row[0]}/run",
-                                 method="POST", headers={"Authorization": f"Bearer {tok}"})
-    return urllib.request.urlopen(req, timeout=20).read().decode()[:100]
-
-
-@_for("astrbot")
+# ---------------- 电脑协作 ----------------
+@mcp.tool()
 def pc_task_add(title: str, detail: str) -> str:
     """把一件事交给主人电脑上的 Claude Code / Codex 去做（写进任务队列，电脑那边打开时会领走）。
     当主人说「让电脑上的 Claude / Codex 帮我……」「交给电脑做……」时使用。
     title：一句话标题；detail：把主人的要求原样、完整地写清楚（要做什么、交付什么、放在哪）。
     加完告诉主人：已经交给电脑了，做完会回来汇报。"""
+    require_owner_session()
+
     def add(tasks):
         tid = max([t["id"] for t in tasks] + [0]) + 1
         tasks.append({"id": tid, "title": title[:80], "detail": detail[:2000], "status": "pending",
-                      "created": _now_berlin(), "by": "大肥鱼", "agent": None, "result": None, "reported": False})
+                      "created": now_berlin(), "by": "大肥鱼", "agent": None, "result": None, "reported": False})
         return tid
-    tid = _tasks_edit(add)
+    tid = edit_tasks(add)
     return f"已加入电脑任务队列：#{tid}「{title[:80]}」。电脑上的 Claude Code / Codex 打开后会领取，做完我会收到结果。"
 
 
-@_for("astrbot")
+@mcp.tool()
 def pc_task_status() -> str:
     """查看交给电脑的任务现在怎么样了（待领取 / 进行中 / 已完成）。主人问「电脑那边做得怎么样了」时使用。"""
-    tasks = _load(PC_TASKS, [])
+    require_owner_session()
+    tasks = read_tasks()
     if not tasks:
         return "电脑任务队列是空的。"
     names = {"pending": "待领取", "claimed": "进行中", "done": "已完成"}
@@ -723,71 +613,25 @@ def pc_task_status() -> str:
                      + (f"（{t['agent']}）" if t.get("agent") else "") for t in tasks[-15:])
 
 
-@_for("astrbot")
+@mcp.tool()
 def pc_task_report() -> str:
     """取出电脑那边新完成、还没汇报给主人的任务结果（取出后标记为已汇报）。"""
+    require_owner_session()
+
     def take(tasks):
         out = [t for t in tasks if t["status"] == "done" and not t.get("reported")]
         for t in out:
             t["reported"] = True
         return out
-    done = _tasks_edit(take)
+    done = edit_tasks(take)
     if not done:
         return "没有新完成的电脑任务。"
     return "\n\n".join(f"#{t['id']}「{t['title']}」由 {t.get('agent') or '电脑'} 在 {t.get('finished')} 完成：\n{t['result']}"
                        for t in done)
 
 
-@_for("pc")
-def pc_task_list() -> str:
-    """列出大肥鱼（主人在 QQ 上）交给电脑的任务。先看这个，再用 pc_task_claim 领取。"""
-    tasks = [t for t in _load(PC_TASKS, []) if t["status"] != "done"]
-    if not tasks:
-        return "没有待办的电脑任务。"
-    return "\n\n".join(f"#{t['id']} [{t['status']}] {t['title']}（{t['created']}）\n{t['detail']}" for t in tasks)
-
-
-@_for("pc")
-def pc_task_claim(task_id: int, agent: str) -> str:
-    """领取一个任务，表示你开始做了。agent 填你自己的名字，比如 "Claude Code" 或 "Codex"。"""
-    def claim(tasks):
-        for t in tasks:
-            if t["id"] == task_id:
-                if t["status"] != "pending":
-                    return f"#{task_id} 现在是 {t['status']}，不能领取。"
-                t.update(status="claimed", agent=agent[:30], claimed=_now_berlin())
-                return f"已领取 #{task_id}「{t['title']}」。要求：\n{t['detail']}\n做完后调用 pc_task_done 填写结果。"
-        return f"没有 #{task_id}。"
-    return _tasks_edit(claim)
-
-
-@_for("pc")
-def pc_task_done(task_id: int, result: str) -> str:
-    """任务做完后调用：result 写清楚做了什么、结果是什么、文件放在哪（主人会在 QQ 上看到，写简洁）。
-    调用后大肥鱼会马上在 QQ 上把结果告诉主人。"""
-    def done(tasks):
-        for t in tasks:
-            if t["id"] == task_id:
-                t.update(status="done", result=result[:3000], finished=_now_berlin(), reported=False)
-                return True
-        return False
-    if not _tasks_edit(done):
-        return f"没有 #{task_id}。"
-    try:
-        r = _astrbot_run("电脑任务汇报")
-    except Exception as e:
-        r = f"叫醒大肥鱼失败：{e}（结果已保存，下次大肥鱼查状态时能看到）"
-    return f"#{task_id} 已标记完成，已通知大肥鱼汇报给主人。{r}"
-
-
-# ---------------- 电脑端精简：只留用得上的工具（省每个新对话的 token） ----------------
-PC_KEEP = {"server_status", "server_metrics", "chat_history", "new_emails",
-           "pc_task_list", "pc_task_claim", "pc_task_done"}
-if ROLE == "pc":
-    for _name in [t.name for t in mcp._tool_manager.list_tools()]:
-        if _name not in PC_KEEP:
-            mcp._tool_manager._tools.pop(_name, None)
-
-
 if __name__ == "__main__":
+    if os.geteuid() == 0:
+        raise SystemExit("请使用非 root 的 AstrBot 服务账户运行 MCP")
+    require_owner_session()
     mcp.run()

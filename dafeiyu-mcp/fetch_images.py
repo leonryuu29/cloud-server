@@ -9,7 +9,7 @@ import time
 
 import httpx
 
-HOME = pathlib.Path("/root/dafeiyu-mcp")
+from runtime_paths import HOME
 BASE = HOME / "images"
 POOL = 20
 TOP_N = 200          # 每个角色只从收藏分最高的 200 张里选
@@ -88,7 +88,9 @@ def main():
     # 发过的图只留最近 60 张
     sent = sorted((p for p in BASE.glob("*.json") if load(p, {}).get("sent")), key=lambda p: p.stat().st_mtime)
     for p in sent[:-60]:
-        pathlib.Path(load(p, {}).get("file", "")).unlink(missing_ok=True)
+        filename = pathlib.Path(load(p, {}).get("file", "")).name
+        if filename:
+            (BASE / filename).unlink(missing_ok=True)
         p.unlink()
 
 

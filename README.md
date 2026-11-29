@@ -14,7 +14,6 @@
   <img src="https://img.shields.io/badge/DeepSeek-Flash-4D6BFE?style=for-the-badge" alt="DeepSeek">
 </p>
 <p>
-  <img src="https://img.shields.io/badge/acceptance-26%20pass%20%C2%B7%200%20fail-2EA043?style=flat-square" alt="acceptance">
   <img src="https://img.shields.io/badge/MCP%20tools-21-8A2BE2?style=flat-square" alt="tools">
   <img src="https://img.shields.io/badge/watchdog-0.44s%20%2F%2033MB-F78166?style=flat-square" alt="watchdog">
   <img src="https://img.shields.io/badge/cache%20hit-87%25-0EA5E9?style=flat-square" alt="cache hit">
@@ -59,7 +58,7 @@ flowchart LR
     GM["✉️ Gmail"] -->|WEB.DE 代收| MBOX["WEB.DE"]
     MC -.IMAP 只读.-> MBOX
 
-    PC["💻 Claude / Codex"] <-->|"ssh · MCP (7 tools)"| MCP
+    PC["💻 Claude / Codex"] <-->|"受限 SSH · 3 个任务工具"| MCP
     MCP -->|"任务队列 · 完成即汇报"| AB
 ```
 
@@ -74,9 +73,9 @@ flowchart LR
 | **自动修复要有刹车** | 推送没送达 → 补发 **1 次**；补发还失败就停手交给日报；重启 1 小时最多 1 次 |
 | **监控程序自己也要被监控** | 看门狗写心跳，服务器日报检查它；门铃也有心跳。`flock` 防重叠、`timeout` 防卡死、`nice` 不抢 CPU |
 | **测试不能动生产状态** | 会推进“已读位置”的函数都有只读版本；体检 / 验收 / 门铃一律只读 |
-| **越轻越不容易坏** | 电脑端只加载 7 个工具（≈1K token / 新对话）；上下文上限 30 轮 |
+| **越轻越不容易坏** | 电脑端只加载 3 个任务工具；上下文上限 30 轮 |
 
-## 📈 一些数字
+## 📈 迁移前的实测数据
 
 | | |
 |---|---|
@@ -92,9 +91,10 @@ flowchart LR
 ```
 cloud-server/
 ├── dafeiyu-mcp/          # 代码
-│   ├── server.py         #   MCP 服务器：21 个工具，按身份（大肥鱼 / 电脑端）注册
+│   ├── server.py         #   AstrBot 的 MCP 工具
+│   ├── pc_server.py      #   独立的桌面任务 MCP
 │   ├── watchdog.py       #   看门狗：补发、重启、补货、清理（有刹车 + 心跳）
-│   ├── mail_check.py     #   邮件门铃：只看不推进，有事才叫醒 AI
+│   ├── mail_check.py     #   邮件门铃：初始化游标，有重要邮件才叫醒 AI
 │   ├── ncm.py …          #   网易云接口、Pillow 画卡片、图库
 │   ├── acceptance.sh     #   一键验收（只读，30 秒）
 │   └── healthcheck.sh    #   体检 + 冒烟测试
@@ -119,11 +119,7 @@ cloud-server/
 
 ## 🚀 自己搭一个
 
-1. 一台 Linux 服务器（2C2G 够用），`uv tool install astrbot`，在固定目录初始化，用 `deploy/astrbot.service` 托管
-2. AstrBot 后台接模型（DeepSeek）、人格、QQ 官方机器人
-3. 复制 `dafeiyu-mcp/`，`config.example.json` → `config.json`（权限 600），`register.sh` 注册进 AstrBot
-4. 装 cron：`deploy/` 里的备份、图库、快照，加上看门狗和邮件门铃
-5. `bash dafeiyu-mcp/acceptance.sh` 验收
+按[非 root 部署与迁移指南](deploy/README.md)准备服务账户、安装路径和主人私聊白名单，再接入模型、QQ 机器人及定时任务。桌面协作使用独立 SSH 密钥和任务队列。
 
 > 🔒 密钥、登录态、邮箱密码只在服务器上（600），不进仓库；这个公开版已去掉 IP、邮箱、账号和个人课表。
 

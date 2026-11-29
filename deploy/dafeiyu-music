@@ -1,1 +1,1 @@
-10 6 * * * root /root/.local/share/uv/tools/astrbot/bin/python /root/dafeiyu-mcp/music_snapshot.py >> /root/dafeiyu-mcp/snapshot.log 2>&1
+10 6 * * * astrbot umask 077; /opt/astrbot-venv/bin/python /opt/dafeiyu-mcp/music_snapshot.py >> /var/lib/dafeiyu/snapshot.log 2>&1

@@ -1,0 +1,2 @@
+# Only the watchdog service account can restart this one service.
+astrbot ALL=(root) NOPASSWD: /usr/bin/systemctl restart astrbot.service

@@ -1,11 +1,11 @@
 """网易云音乐接口（只读）：每日推荐、听歌排行、我喜欢。登录态来自 netease_session.txt。"""
-import pathlib
-
 import pyncm
 from pyncm.apis import WeapiCryptoRequest
 from pyncm.apis.track import GetTrackDetail
 
-SESSION = pathlib.Path("/root/dafeiyu-mcp/netease_session.txt")
+from runtime_paths import HOME
+
+SESSION = HOME / "netease_session.txt"
 _loaded = {"ok": False, "uid": None}
 
 

@@ -1,0 +1,14 @@
+[Unit]
+Description=Ask AstrBot to report completed Dafeiyu desktop tasks
+After=astrbot.service
+
+[Service]
+Type=oneshot
+User=astrbot
+Group=astrbot
+SupplementaryGroups=dafeiyu-queue
+WorkingDirectory=/var/lib/astrbot
+ExecStart=/opt/astrbot-venv/bin/python /opt/dafeiyu-mcp/watchdog.py --report-pc-tasks
+UMask=0077
+NoNewPrivileges=yes
+ProtectHome=yes

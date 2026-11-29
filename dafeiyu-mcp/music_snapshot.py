@@ -4,18 +4,17 @@ data/daily_recommend.csv 每天的每日推荐（日期, 序号, 歌名, 歌手,
 cron：每天德国 23:00 左右（北京 6 点每日推荐刷新之后）跑一次。"""
 import csv
 import datetime as dt
-import pathlib
-import sys
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
-sys.path.insert(0, "/root/dafeiyu-mcp")
 import ncm
+from runtime_paths import HOME
 
-DATA = pathlib.Path("/root/dafeiyu-mcp/data")
+DATA = HOME / "data"
 today = dt.datetime.now(ZoneInfo("Europe/Berlin")).date().isoformat()
 
 
-def append(path: pathlib.Path, header: list[str], rows: list[list]):
+def append(path: Path, header: list[str], rows: list[list]):
     new = not path.exists()
     if not new and today in path.read_text(encoding="utf-8"):   # 同一天只存一次
         return 0

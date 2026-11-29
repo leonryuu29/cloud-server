@@ -1,0 +1,1 @@
+*/10 * * * * astrbot umask 077; flock -n /var/lib/dafeiyu/mail-cron.lock timeout 120 nice -n 10 /opt/astrbot-venv/bin/python /opt/dafeiyu-mcp/mail_check.py >> /var/lib/dafeiyu/mail_check.cron.log 2>&1
