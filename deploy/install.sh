@@ -55,6 +55,20 @@ if [ "$ok" != 1 ]; then
 fi
 journalctl -u astrbot --since "$SINCE" --no-pager | grep "MCP server dafeiyu" | tail -1
 
+# 记下部署的提交号，免得自动更新以为还没部署、再装一遍（codeload 的包头里带着提交号）
+"$PY" - "$TMP/src.tar.gz" "$H/update_state.json" <<'PYEOF' || true
+import json, sys, tarfile, datetime
+sha = tarfile.open(sys.argv[1]).pax_headers.get("comment", "")
+if len(sha) == 40:
+    try:
+        st = json.load(open(sys.argv[2]))
+    except Exception:
+        st = {}
+    st.update(deployed=sha, at=datetime.datetime.now().isoformat(timespec="minutes"), title="手动部署 install.sh", result="ok")
+    json.dump(st, open(sys.argv[2], "w"), ensure_ascii=False, indent=1)
+    print("记下版本", sha[:7])
+PYEOF
+
 echo "== 6/6 检查"
 "$PY" "$H/self_update.py" --check || true
 bash "$H/acceptance.sh" | tail -5 || true
