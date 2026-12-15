@@ -3,7 +3,7 @@
 > 自己写的第一个 MCP 服务（2026-11-22）。代码：本地 `T:\云服务器\dafeiyu-mcp\`，服务器 `/root/dafeiyu-mcp/`。
 > 已接入 AstrBot（`/root/astrbot/data/mcp_server.json` 里的 `dafeiyu`），以后也可以接给 Claude Code / Codex。
 
-## 工具（大肥鱼看到 21 个；电脑端 Codex/Claude 只看到 7 个：服务器状态 ×2、聊天记录、新邮件、任务 ×3）
+## 工具（大肥鱼看到 24 个；电脑端 Codex/Claude 只看到 7 个：服务器状态 ×2、聊天记录、新邮件、任务 ×3）
 | 工具 | 作用 | 状态 |
 |---|---|---|
 | `daily_report` | **大肥鱼日报**长图：消息数/最早/最晚/字数、24 小时分布、高峰时段（代码算）+ 做了/学了/聊了/状态/点评（AI 写）+ 服务器状态条 | ✅ |
@@ -20,6 +20,7 @@
 | `new_emails` | WEB.DE（代收 Gmail）上次之后的新邮件：只认 48 小时内的、一次最多 15 封、加锁、不标已读；电脑端身份只看不推进 | ✅ |
 | `pc_task_add` / `pc_task_status` / `pc_task_report` | **大肥鱼用**：把事交给电脑 / 查进度 / 取完成结果 | ✅ |
 | `pc_task_list` / `pc_task_claim` / `pc_task_done` | **电脑 Codex/Claude 用**（`DAFEIYU_ROLE=pc`）：看任务 / 领取 / 交结果（交完自动叫醒大肥鱼汇报） | ✅ |
+| `anime_today` / `anime_follow` / `anime_unfollow` | **追番**：今天（德国日期）在追的番有没有更新 + 今日热门（按在看人数）；加/删在追（先在本季放送表找，找不到再搜 Bangumi）。数据来自 Bangumi 公开 API，放送表缓存 12 小时 | 新 |
 
 ## 网易云
 - 账号 （网易云账号），扫码登录一次，登录态 `netease_session.txt`（600），**只读**：每日推荐、听歌排行、我喜欢
@@ -27,6 +28,14 @@
 - 登录不是永久的（一般几个月），过期了重新跑 `ncm_login.py` 扫码
 - 统计方式：口味画像用 Python 自带的 `collections.Counter` 做简单计数，一周算一次缓存到 `music_profile.json`；每天只拉 30 首推荐对比
 - **数据采集**：`music_snapshot.py` 每天德国 23:10 存一份「最近一周排行」和「每日推荐」到 `data/*.csv`，给以后的 pandas 口味周报用
+
+## 追番
+- 数据：Bangumi 公开 API（`api.bgm.tv/calendar` 每周放送表，`/search/subject` 搜索），不用登录；放送表缓存 `anime_calendar.json` 12 小时，拉不到就用旧缓存
+- 在追列表：`anime_follow.json`（加文件锁），用 `anime_follow` / `anime_unfollow` 改
+- 星期按德国日期算（日本深夜档 ≈ 德国当天下午，所以对得上）
+- **追番门铃** `anime_bell.py`（不是 MCP 工具，cron `deploy/dafeiyu-anime`）：德国 18 点看一眼，今天有在追的番更新才叫醒「今日新番」任务，没有就不花 token；一天只叫一次
+- 「今日新番」任务要在 AstrBot 里建一次（**enabled=0**，由门铃叫醒；session 从「叫床」复制，时区 Europe/Berlin，cron 随便填如 `0 18 * * *`），note 写：
+  > 调用 anime_today（top 填 3）。只挑主人在追的、今天更新的番，用你自己的口吻提醒主人今晚可以看什么；热门部分最多顺带一句。没有在追的更新就什么都不发。【必须】最后一定要调用 send_message_to_user 工具把要说的话发给主人——只写在最终回复里的文字不会被发出去。
 
 ## 图库
 - 图源 **Safebooru**（全年龄，北京直连快），每个角色按收藏分排序只取前 200 张，去重由代码做（不花 token）

@@ -555,6 +555,30 @@ def server_report(comment: str = "") -> str:
     return f"服务器日报图片: {out}"
 
 
+# ---------------- 追番（Bangumi 放送表） ----------------
+import anime  # noqa: E402
+
+
+@mcp.tool()
+def anime_today(top: int = 8) -> str:
+    """今天（德国日期）有哪些番更新：先列主人在追的，再列今天最热门的几部（按在看人数）。
+    主人问「今天有什么番」「我追的番更新了吗」时用。top 是热门部分最多列几部。"""
+    return anime.format_summary(anime.today_summary(top=min(max(top, 0), 15)))
+
+
+@mcp.tool()
+def anime_follow(name: str) -> str:
+    """把一部番加进主人的在追列表。name 填中文名或日文名的一部分即可（先在本季放送表里找，找不到再搜 Bangumi）。
+    结果里如果有「如果不是这部」，把候选告诉主人确认。"""
+    return anime.follow(name)
+
+
+@mcp.tool()
+def anime_unfollow(name: str) -> str:
+    """把番从在追列表里删掉。name 填名字的一部分。"""
+    return anime.unfollow(name)
+
+
 # ---------------- 邮件（WEB.DE，里面代收着 Gmail） ----------------
 def _dec(s) -> str:
     out = ""

@@ -1,0 +1,2 @@
+# 追番门铃：北京 01:00 和 02:00 各跑一次，脚本只在德国 18 点那次干活（冬令时=北京 01:00，夏令时=北京 00:00→改 0,1 也行）
+0 0,1,2 * * * root /root/.local/share/uv/tools/astrbot/bin/python /root/dafeiyu-mcp/anime_bell.py >/dev/null 2>&1
