@@ -1,81 +1,112 @@
-"""追番接口（只读 Bangumi 公开 API）：每周放送表 + 在追列表。
+"""追番接口（只读 B 站公开番剧时间表）+ 在追列表。
 
-- 放送表 https://api.bgm.tv/calendar 按日本播出日分 7 天；缓存 12 小时，一天最多拉两次
+- 北京服务器连不上 Bangumi（api.bgm.tv 被墙），所以数据源用 B 站：
+  https://api.bilibili.com/pgc/web/timeline?types=1&before=6&after=6 （前后各 6 天的每日更新，不用登录）
+- 时间表缓存 6 小时；拉不到就用旧缓存
+- 「今天」按德国日期算：每一集有准确的上线时间戳 pub_ts，直接换成德国时间判断是不是今天
+- 只能追 B 站上有的番；番剧编号是 B 站的 season_id（bilibili.com/bangumi/play/ss<id>）
 - 在追列表存在 anime_follow.json（只碰自己目录），读改写加文件锁
-- 星期按德国日期算：日本深夜档（周二 25:00 = 周三 01:00 JST）≈ 德国周二下午，所以「德国今天」对得上「日本标的那天」
 """
 import datetime as dt
 import fcntl
 import json
 import os
 import pathlib
-import urllib.parse
+import re
 import urllib.request
 from zoneinfo import ZoneInfo
 
 HOME = pathlib.Path(os.environ.get("DAFEIYU_HOME", "/root/dafeiyu-mcp"))
-CACHE = HOME / "anime_calendar.json"
+CACHE = HOME / "anime_timeline.json"
 FOLLOW = HOME / "anime_follow.json"
-API = "https://api.bgm.tv"
-UA = "leonryuu29/dafeiyu-mcp (https://github.com/leonryuu29/cloud-server)"
+API = "https://api.bilibili.com/pgc/web/timeline?types=1&before=6&after=6"
+UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 BERLIN = ZoneInfo("Europe/Berlin")
 WEEK_CN = "一二三四五六日"
 
 
 def _get(url: str):
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Referer": "https://www.bilibili.com/anime/timeline/",
+                                               "Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=20) as r:
         return json.loads(r.read())
 
 
+def _num(s) -> int:
+    """'42.7万系列追番' → 427000；'-' → 0。"""
+    m = re.search(r"([\d.]+)\s*(亿|万)?", str(s or ""))
+    if not m:
+        return 0
+    return int(float(m.group(1)) * {"亿": 1e8, "万": 1e4}.get(m.group(2), 1))
+
+
+def _slim(data: dict) -> list:
+    """B 站返回按天分组；摊平成一集一条，只留要用的字段。"""
+    out = []
+    for day in data.get("result") or []:
+        for e in day.get("episodes") or []:
+            out.append({"id": e.get("season_id"), "name": e.get("title") or "", "ep": e.get("pub_index") or "",
+                        "ts": e.get("pub_ts") or 0, "heat": _num(e.get("follows")),
+                        "delay": bool(e.get("delay")), "delay_reason": e.get("delay_reason") or ""})
+    return out
+
+
 def calendar(force: bool = False) -> list:
-    """返回 [{"weekday": {"id": 1..7}, "items": [...]}]。拉不到就用旧缓存。"""
+    """返回前后 6 天的每一集 [{"id","name","ep","ts","heat","delay","delay_reason"}]。拉不到就用旧缓存。"""
     try:
         cached = json.loads(CACHE.read_text(encoding="utf-8"))
     except Exception:
         cached = None
-    fresh = cached and dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(cached["at"]) < dt.timedelta(hours=12)
+    fresh = cached and dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(cached["at"]) < dt.timedelta(hours=6)
     if fresh and not force:
         return cached["data"]
     try:
-        data = _get(f"{API}/calendar")
+        raw = _get(API)
+        if raw.get("code") != 0:
+            raise RuntimeError(f"B 站返回 code={raw.get('code')} {raw.get('message')}")
+        data = _slim(raw)
     except Exception:
         if cached:
             return cached["data"]
         raise
-    slim = [{"weekday": d["weekday"], "items": [
-        {k: it.get(k) for k in ("id", "name", "name_cn", "rating", "collection")} for it in d.get("items", [])]}
-        for d in data]
-    CACHE.write_text(json.dumps({"at": dt.datetime.now(dt.timezone.utc).isoformat(), "data": slim},
+    CACHE.write_text(json.dumps({"at": dt.datetime.now(dt.timezone.utc).isoformat(), "data": data},
                                 ensure_ascii=False), encoding="utf-8")
-    return slim
+    return data
 
 
 def title(it: dict) -> str:
-    return it.get("name_cn") or it.get("name") or f"#{it.get('id')}"
+    return it.get("name") or f"ss{it.get('id')}"
 
 
 def heat(it: dict) -> int:
-    return (it.get("collection") or {}).get("doing", 0)
+    return it.get("heat") or 0
 
 
-def score(it: dict) -> float:
-    return (it.get("rating") or {}).get("score") or 0
+def berlin_time(it: dict) -> dt.datetime:
+    return dt.datetime.fromtimestamp(it.get("ts") or 0, BERLIN)
 
 
-def weekday_today() -> int:
-    return dt.datetime.now(BERLIN).isoweekday()     # 1=周一 … 7=周日，和 Bangumi 的 weekday.id 一致
+def today_berlin() -> dt.date:
+    return dt.datetime.now(BERLIN).date()
 
 
-def items_on(cal: list, weekday: int) -> list:
-    for d in cal:
-        if d["weekday"]["id"] == weekday:
-            return d["items"]
-    return []
+def episodes_on(cal: list, day: dt.date) -> list:
+    """德国日期 day 当天上线的集，同一部番只留一条（按上线时间排）。"""
+    seen, out = set(), []
+    for it in sorted(cal, key=lambda i: i.get("ts") or 0):
+        if berlin_time(it).date() == day and it["id"] not in seen:
+            seen.add(it["id"])
+            out.append(it)
+    return out
 
 
-def all_items(cal: list) -> list:
-    return [it for d in cal for it in d["items"]]
+def all_seasons(cal: list) -> list:
+    """时间表里出现过的番（去重，热度高的在前）。"""
+    best = {}
+    for it in cal:
+        if it["id"] not in best or heat(it) > heat(best[it["id"]]):
+            best[it["id"]] = it
+    return sorted(best.values(), key=heat, reverse=True)
 
 
 def follows() -> list:
@@ -94,62 +125,65 @@ def _edit_follows(fn):
         return out
 
 
-def _match(keyword: str, it: dict) -> bool:
-    k = keyword.strip().lower()
-    return bool(k) and (k in (it.get("name") or "").lower() or k in (it.get("name_cn") or "").lower())
+def _norm(s: str) -> str:
+    return re.sub(r"[\s·・:：!！?？,，.。~～\-—（）()「」『』]", "", (s or "").lower())
 
 
 def search(keyword: str) -> list:
-    """先在本季放送表里找（最常用），找不到再问 Bangumi 搜索。"""
-    hits = [it for it in all_items(calendar()) if _match(keyword, it)]
-    if hits:
-        return sorted(hits, key=heat, reverse=True)
-    q = urllib.parse.quote(keyword.strip())
-    res = _get(f"{API}/search/subject/{q}?type=2&responseGroup=small&max_results=5")
-    return [{k: it.get(k) for k in ("id", "name", "name_cn")} for it in (res.get("list") or [])]
+    """在 B 站前后两周的放送表里找（正在连载的都在里面）。"""
+    k = _norm(keyword)
+    if not k:
+        return []
+    return [it for it in all_seasons(calendar()) if k in _norm(it.get("name"))]
 
 
 def follow(keyword: str) -> str:
     hits = search(keyword)
     if not hits:
-        return f"Bangumi 上没找到「{keyword}」。"
-    exact = [h for h in hits if keyword.strip() in (h.get("name"), h.get("name_cn"))]
+        return (f"B 站这两周的放送表里没找到「{keyword}」：可能没在连载，或者 B 站没有这部。"
+                "换个叫法（中文名的一部分）再试试。")
+    exact = [h for h in hits if _norm(keyword) == _norm(h.get("name"))]
     pick = (exact or hits)[0]
 
     def add(cur):
         if any(f["id"] == pick["id"] for f in cur):
             return f"已经在追「{title(pick)}」了。"
         cur.append({"id": pick["id"], "name": title(pick)})
-        return f"开始追「{title(pick)}」（bgm.tv/subject/{pick['id']}）。"
+        return f"开始追「{title(pick)}」（bilibili.com/bangumi/play/ss{pick['id']}）。"
     msg = _edit_follows(add)
     others = [title(h) for h in hits[1:4] if h is not pick]
     return msg + (f" 如果不是这部，还有：{'、'.join(others)}" if others else "")
 
 
 def unfollow(keyword: str) -> str:
+    k = _norm(keyword)
+
     def drop(cur):
-        gone = [f for f in cur if keyword.strip() and keyword.strip().lower() in f["name"].lower()]
+        gone = [f for f in cur if k and k in _norm(f["name"])]
         cur[:] = [f for f in cur if f not in gone]
         return gone
     gone = _edit_follows(drop)
     return f"不追了：{'、'.join(f['name'] for f in gone)}" if gone else f"在追列表里没有「{keyword}」。"
 
 
-def today_summary(top: int = 8, weekday: int | None = None) -> dict:
-    """代码先算好，只给 AI 一小段：今天在追的、今天热门的、在追总数。"""
-    wd = weekday or weekday_today()
-    today = sorted(items_on(calendar(), wd), key=heat, reverse=True)
+def today_summary(top: int = 8, day: dt.date | None = None) -> dict:
+    """代码先算好，只给 AI 一小段：今天（德国日期）在追的、今天热门的、在追总数。"""
+    day = day or today_berlin()
+    today = episodes_on(calendar(), day)
     ids = {f["id"] for f in follows()}
     mine = [it for it in today if it["id"] in ids]
-    hot = [it for it in today if it["id"] not in ids][:max(0, top)]
-    return {"weekday": wd, "mine": mine, "hot": hot, "follow_count": len(ids), "total_today": len(today)}
+    hot = sorted((it for it in today if it["id"] not in ids), key=heat, reverse=True)[:max(0, top)]
+    return {"weekday": day.isoweekday(), "mine": mine, "hot": hot, "follow_count": len(ids), "total_today": len(today)}
 
 
 def format_summary(s: dict) -> str:
     def line(it):
-        sc = score(it)
-        return f"- {title(it)}" + (f"（{sc:.1f} 分，{heat(it)} 人在看）" if sc else f"（{heat(it)} 人在看）")
-    out = [f"今天德国周{WEEK_CN[s['weekday'] - 1]}，Bangumi 放送表上有 {s['total_today']} 部更新。"]
+        when = berlin_time(it).strftime("%H:%M")
+        if it.get("delay"):
+            return f"- {title(it)}：本周停更" + (f"（{it['delay_reason']}）" if it.get("delay_reason") else "")
+        extra = f"，{heat(it) / 1e4:.1f} 万人追" if heat(it) >= 1e4 else ""
+        return f"- {title(it)} {it.get('ep', '')}（德国 {when} 上线{extra}）"
+    out = [f"今天德国周{WEEK_CN[s['weekday'] - 1]}，B 站放送表上有 {s['total_today']} 部更新。"]
     if s["mine"]:
         out += [f"主人在追的今天更新（{len(s['mine'])} 部）："] + [line(it) for it in s["mine"]]
     else:
