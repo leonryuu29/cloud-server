@@ -1,6 +1,6 @@
 """自动更新：服务器自己从 GitHub 拉 main，测试通过才替换，重启后 MCP 没连上就自动回滚。
 
-为什么要有它：云端（Claude、GitHub Actions）ssh 不进北京 ECS，代码只能“服务器自己来拿”。
+为什么要有它：云端环境和 GitHub Actions ssh 不进北京 ECS，代码只能“服务器自己来拿”。
 不调用 AI、不花 token。系统 cron 每天跑一次（deploy/dafeiyu-update），也可以手动：
     <astrbot python> /root/dafeiyu-mcp/self_update.py            # 有新版本就更新
     <astrbot python> /root/dafeiyu-mcp/self_update.py --check    # 只看，不动任何东西
