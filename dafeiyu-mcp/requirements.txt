@@ -1,0 +1,9 @@
+# dafeiyu-mcp 运行依赖（服务器上装在 AstrBot 的 uv 环境里）
+# mcp 2.x 把 FastMCP 改名成 MCPServer，server.py 会直接起不来 → 锁在 1.x
+mcp>=1.2,<2
+httpx
+pillow
+qrcode
+pyjwt
+# pyncm（网易云接口）已从 PyPI 下架（2026-12 实测 404）。
+# 服务器上现有的 pyncm 别卸载；重装环境时要从备份或源码装。CI 里用假模块代替。
