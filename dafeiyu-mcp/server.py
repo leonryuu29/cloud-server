@@ -11,6 +11,7 @@ import pathlib
 import re
 import shutil
 import sqlite3
+import ssl
 import subprocess
 from zoneinfo import ZoneInfo
 
@@ -589,7 +590,8 @@ def _mail_scan(advance: bool, max_count: int = 15, recent_hours: int = 48) -> tu
     fcntl.flock(lock, fcntl.LOCK_EX)          # 同一时间只允许一个读邮箱（读完自动释放）
     state = _load(STATE, {})                   # 拿到锁后重新读一次位置
     pos = state.setdefault("mail_pos", {})
-    with imaplib.IMAP4_SSL(cfg["host"], 993, timeout=30) as M:
+    baseline_changed = False
+    with imaplib.IMAP4_SSL(cfg["host"], 993, ssl_context=ssl.create_default_context(), timeout=30) as M:
         M.login(cfg["user"], cfg["password"])
         for folder in cfg.get("folders", ["INBOX"]):
             typ, _ = M.select(f'"{folder}"', readonly=True)
@@ -598,14 +600,17 @@ def _mail_scan(advance: bool, max_count: int = 15, recent_hours: int = 48) -> tu
             validity = M.response("UIDVALIDITY")[1][0].decode()
             _, data = M.uid("search", None, "ALL")
             all_uids = [int(u) for u in data[0].split()]
-            if not all_uids:
-                continue
             key = f"{cfg['user']}/{folder}"
             rec = pos.get(key)
-            if not rec or rec.get("validity") != validity:      # 第一次 / 邮箱重建：只记位置
-                if advance:
-                    pos[key] = {"validity": validity, "uid": max(all_uids)}
+            # 建基线不算“处理邮件”，所以只看版（门铃、体检）也要建，否则门铃永远看不到新邮件
+            if not rec:                                          # 第一次：从现在的最大编号开始，旧信不算新
+                pos[key] = {"validity": validity, "uid": max(all_uids, default=0)}
+                baseline_changed = True
                 continue
+            if rec.get("validity") != validity:                  # 邮箱重建：编号全变了，从 0 重扫，靠 48 小时过滤挡旧信
+                pos[key] = rec = {"validity": validity, "uid": 0,
+                                  "reset_at": dt.datetime.now(BERLIN).strftime("%Y-%m-%d %H:%M")}
+                baseline_changed = True
             uids = [u for u in all_uids if u > rec["uid"]]
             if uids:
                 _, hd = M.uid("fetch", ",".join(map(str, uids[-500:])), "(UID BODY.PEEK[HEADER.FIELDS (DATE)])")
@@ -633,7 +638,7 @@ def _mail_scan(advance: bool, max_count: int = 15, recent_hours: int = 48) -> tu
                 if advance:
                     # 全处理完 → 推进到最新；还有剩的 → 只推进到处理过的最后一封，剩下的下次处理
                     rec["uid"] = max(uids) if len(recent) <= max_count else todo[-1]
-    if advance:
+    if advance or baseline_changed:
         _save_state(state)
     return found, skipped
 
