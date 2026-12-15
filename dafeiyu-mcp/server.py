@@ -55,7 +55,17 @@ def server_status() -> str:
         f"AstrBot 服务: {sh('systemctl is-active astrbot')}",
         f"最近 24 小时 AstrBot 报错行数: {sh('journalctl -u astrbot --since -24h --no-pager | grep -c ERRO')}",
         f"最近一次备份: {sh('ls -t /root/backups/astrbot-*.tar.gz 2>/dev/null | head -1 | xargs -r basename')}",
+        f"代码版本: {_code_version()}",
     ])
+
+
+def _code_version() -> str:
+    """自动更新（self_update.py）记下的版本；没用过自动更新就是「手动部署」。"""
+    u = _load(HOME / "update_state.json", {})
+    if not u.get("deployed"):
+        return "手动部署"
+    s = f"{u['deployed'][:7]}「{u.get('title', '')}」"
+    return s + (f"，{u.get('at', '')} 更新失败已回滚" if u.get("result") == "rollback" else "")
 
 
 # ---------------- B 站 ----------------
