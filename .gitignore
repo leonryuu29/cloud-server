@@ -9,3 +9,4 @@ data/
 images/
 __pycache__/
 *.bak*
+anime_*.json
