@@ -14,8 +14,8 @@
   <img src="https://img.shields.io/badge/DeepSeek-Flash-4D6BFE?style=for-the-badge" alt="DeepSeek">
 </p>
 <p>
-  <img src="https://img.shields.io/badge/acceptance-26%20pass%20%C2%B7%200%20fail-2EA043?style=flat-square" alt="acceptance">
-  <img src="https://img.shields.io/badge/MCP%20tools-21-8A2BE2?style=flat-square" alt="tools">
+  <img src="https://img.shields.io/badge/acceptance-27%20pass%20%C2%B7%200%20fail-2EA043?style=flat-square" alt="acceptance">
+  <img src="https://img.shields.io/badge/MCP%20tools-26-8A2BE2?style=flat-square" alt="tools">
   <img src="https://img.shields.io/badge/watchdog-0.44s%20%2F%2033MB-F78166?style=flat-square" alt="watchdog">
   <img src="https://img.shields.io/badge/cache%20hit-87%25-0EA5E9?style=flat-square" alt="cache hit">
   <img src="https://img.shields.io/badge/docs-10%20chapters-FFB000?style=flat-square" alt="docs">
@@ -34,9 +34,13 @@
 | 06:30 / 06:45 / 07:00 | 🎨 **今日画廊**：喜欢的角色高分图，一张张发、配点评 |
 | 07:20 | ⏰ **叫床**：今天有什么课 + 天气（下雨提醒带伞） |
 | 12:00 · 15:00 · 20:00 · 00:00 | 💬 午饭 / 下午 / 晚饭 / 晚安问候 |
+| 18:00 | 📺 **今日新番**：追的番今天更新哪集（Bangumi 放送表，没有就不发）*（后台任务待建）* |
 | 23:05 | 🎵 **网易云品鉴**：今日推荐吻合度、风格地图、必听 5 首 |
+| 周日 21:00 | 📈 **网易云周报**：本周听了多少、Top 歌手 / 歌曲、语种、新入坑、每日推荐命中率 *（后台任务待建）* |
 | 随时 | 📬 **重要邮件**：Gmail 来了考试 / 账单 / 房租 / 学校通知才推，广告不打扰 |
 | 随时 | 🤝 **电脑协作**：QQ 派活 → 电脑上的 Claude / Codex 领取完成 → QQ 汇报 |
+| 随时（问它） | 📺 **追番**：“帮我追 XX”“今天有什么番”，追番列表存服务器 |
+| 每天（后台） | 🔄 **自动更新**：服务器拉 GitHub main，CI 绿 + 本地测试过才换，MCP 连不上自动回滚 |
 
 ## 🏗️ 架构
 
@@ -44,7 +48,7 @@
 flowchart LR
     QQ["📱 QQ"] <--> AB["🤖 AstrBot<br/>(systemd 常驻)"]
     AB <--> DS["🧠 DeepSeek"]
-    AB <-->|stdio MCP| MCP["🧰 dafeiyu-mcp<br/>21 tools"]
+    AB <-->|stdio MCP| MCP["🧰 dafeiyu-mcp<br/>26 tools"]
 
     subgraph cron["⏱️ 系统 cron · 纯代码 · 不花 token"]
       WD["🐕 看门狗<br/>每 10 分钟"]
@@ -52,6 +56,8 @@ flowchart LR
       IMG["🖼️ 图库补货"]
       SNAP["🎵 听歌快照"]
       BK["💾 每周备份"]
+      UP["🔄 自动更新"]
+      AN["📺 新番门铃"]
     end
 
     WD -->|补发 / 重启| AB
@@ -84,7 +90,7 @@ flowchart LR
 | 重要邮件延迟 | Gmail → WEB.DE **≈2 分钟** → 门铃 ≤10 分钟 → QQ |
 | 故障演练 | 故意不发的任务 → 7 分钟后自动补发 → 补发失败按规则放弃 ✅ |
 | 电脑协作 | 任务完成后 **2 秒** QQ 收到汇报 |
-| 验收 | `acceptance.sh` **26 通过 · 1 提醒 · 0 失败**（稳定 / 自动化 / 送达 / 自愈 / 邮件 / 数据 / 安全 / 成本） |
+| 验收 | `acceptance.sh` **27 通过 · 0 提醒 · 0 失败**（稳定 / 自动化 / 送达 / 自愈 / 邮件 / 数据 / 安全 / 成本） |
 | 省钱 | 发现上下文无上限（每次推送从 2K 涨到 20K token）→ 限 30 轮；DeepSeek 缓存命中 87% |
 
 ## 📁 目录
@@ -92,13 +98,17 @@ flowchart LR
 ```
 cloud-server/
 ├── dafeiyu-mcp/          # 代码
-│   ├── server.py         #   MCP 服务器：21 个工具，按身份（大肥鱼 / 电脑端）注册
+│   ├── server.py         #   MCP 服务器：26 个工具，按身份（大肥鱼 / 电脑端）注册
 │   ├── watchdog.py       #   看门狗：补发、重启、补货、清理（有刹车 + 心跳）
 │   ├── mail_check.py     #   邮件门铃：只看不推进，有事才叫醒 AI
 │   ├── ncm.py …          #   网易云接口、Pillow 画卡片、图库
+│   ├── music_weekly.py   #   网易云周报 + 推荐命中率（纯代码统计）
+│   ├── anime.py          #   追番（Bangumi 放送表）+ anime_bell.py 新番门铃
+│   ├── self_update.py    #   从 GitHub 自动更新（有刹车、可回滚）
 │   ├── acceptance.sh     #   一键验收（只读，30 秒）
 │   └── healthcheck.sh    #   体检 + 冒烟测试
-├── deploy/               # systemd 服务、cron、备份脚本
+├── deploy/               # systemd 服务、cron、备份脚本、install.sh 一键部署
+├── tests/                # 离线冒烟测试（GitHub Actions CI 每个 PR 都跑）
 └── docs/                 # 10 章中文文档（下表）
 ```
 
@@ -108,7 +118,7 @@ cloud-server/
 |---|---|
 | [00 项目总览](docs/00-项目总览.md) | 架构、组件清单、推送时间表、踩过的坑 |
 | [01 人格设定](docs/01-大肥鱼人格设定.md) | 大肥鱼的性格提示词 |
-| [02 工具箱](docs/02-dafeiyu-mcp工具箱.md) | 21 个工具一览 |
+| [02 工具箱](docs/02-dafeiyu-mcp工具箱.md) | 26 个工具一览 |
 | [03 运维手册](docs/03-运维手册.md) | 出问题时看这里 |
 | [04 命令大全](docs/04-学习笔记-命令大全.md) | 从零到一学过的 Linux / 运维命令 |
 | [05 MCP 开发详解](docs/05-MCP开发详解.md) | MCP 原理、stdio、怎么写一个新工具 |
@@ -135,7 +145,10 @@ cloud-server/
 - [x] 自愈看门狗 · 服务器日报送达检查 · 一键验收
 - [x] 重要邮件（Gmail → WEB.DE → 门铃）
 - [x] 电脑协作（MCP over SSH + 任务队列）
-- [ ] pandas 听歌口味周报（数据每天在攒）
+- [x] 网易云周报 + 每日推荐命中率
+- [x] 追番（Bangumi）+ 新番门铃
+- [x] GitHub CI + 服务器自动更新 + 一键部署回滚
+- [ ] 多账户隔离（Issue #8）
 - [ ] Docker + Jupyter 云端数据分析
 
 <div align="center"><sub>小さな一歩でも、毎日進む。· One small step at a time.</sub></div>
