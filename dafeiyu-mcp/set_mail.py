@@ -1,5 +1,5 @@
 """从 stdin 读两行：QQ 邮箱地址、授权码。先试登录，成功才写进 config.json（600），并自动找出 Gmail 代收文件夹。授权码不打印。"""
-import imaplib, json, os, re, sys
+import imaplib, json, os, re, ssl, sys
 
 CONFIG = "/root/dafeiyu-mcp/config.json"
 lines = sys.stdin.read().splitlines()
@@ -20,7 +20,7 @@ if not host:
     print("不认识这个邮箱后缀，请用完整地址，比如 xxx@web.de"); sys.exit(1)
 
 try:
-    M = imaplib.IMAP4_SSL(host, 993, timeout=30)
+    M = imaplib.IMAP4_SSL(host, 993, ssl_context=ssl.create_default_context(), timeout=30)  # 校验证书和主机名
     M.login(user, pwd)
 except Exception as e:
     print("登录失败：", str(e)[:120])
