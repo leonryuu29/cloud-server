@@ -1,0 +1,3 @@
+# 大肥鱼自动更新：每天检查一次 GitHub main，有 CI 全绿的新提交才更新（详见 dafeiyu-mcp/self_update.py）
+# 服务器时区是北京时间：11:30 ≈ 德国 04:30（冬令时）/ 05:30（夏令时），这时候没有推送任务
+30 11 * * * root /root/.local/share/uv/tools/astrbot/bin/python /root/dafeiyu-mcp/self_update.py >/dev/null 2>&1
