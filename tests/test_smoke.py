@@ -23,6 +23,7 @@ ASTRBOT_TOOLS = {
     "music_taste", "music_daily", "music_report_card", "music_style_card",
     "new_emails", "pc_task_add", "pc_task_status", "pc_task_report",
     "anime_today", "anime_follow", "anime_unfollow",
+    "music_weekly_report", "music_weekly_card",
 }
 PC_TOOLS = {"server_status", "server_metrics", "chat_history", "new_emails",
             "pc_task_list", "pc_task_claim", "pc_task_done"}

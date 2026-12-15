@@ -13,7 +13,8 @@ BAR_COLORS = [(236, 72, 153), (139, 92, 246), (59, 130, 246), (16, 185, 129), (2
 
 def render(out: pathlib.Path, *, title: str, subtitle: str, stats: list[tuple[str, str]],
            charts: list[tuple[str, list[tuple[str, float]]]], picks: list[tuple[str, str]],
-           sections: list[tuple[str, str]], footer: str) -> pathlib.Path:
+           sections: list[tuple[str, str]], footer: str,
+           brand: str = "大肥鱼 · 网易云品鉴", picks_title: str = "今日必听") -> pathlib.Path:
     tmp = ImageDraw.Draw(Image.new("RGB", (1, 1)))
     inner = W - 2 * PAD - 56
     pick_lines = [(n, wrap(tmp, r, F(28), inner - 60)) for n, r in picks]
@@ -24,7 +25,7 @@ def render(out: pathlib.Path, *, title: str, subtitle: str, stats: list[tuple[st
     im = Image.new("RGB", (W, H), BG)
     im.paste(gradient(W, 300, (236, 72, 153), (139, 92, 246)), (0, 0))
     d = ImageDraw.Draw(im)
-    d.text((PAD, 50), "大肥鱼 · 网易云品鉴", font=F(30), fill=(255, 228, 240))
+    d.text((PAD, 50), brand, font=F(30), fill=(255, 228, 240))
     d.text((PAD, 92), title, font=F(58), fill=(255, 255, 255))
     for i, ln in enumerate(wrap(d, subtitle, F(32), W - 2 * PAD)[:2]):
         d.text((PAD, 176 + i * 44), ln, font=F(32), fill=(255, 240, 248))
@@ -57,7 +58,7 @@ def render(out: pathlib.Path, *, title: str, subtitle: str, stats: list[tuple[st
     if picks:
         h = 110 + sum(52 + 40 * len(l) + 18 for _, l in pick_lines)
         d.rounded_rectangle((PAD, y, W - PAD, y + h), 28, fill=(255, 255, 255))
-        d.text((PAD + 28, y + 24), "今日必听", font=F(34), fill=INK)
+        d.text((PAD + 28, y + 24), picks_title, font=F(34), fill=INK)
         yy = y + 92
         for i, (name, lines) in enumerate(pick_lines):
             c = BAR_COLORS[i % len(BAR_COLORS)]
