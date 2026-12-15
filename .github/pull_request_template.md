@@ -1,5 +1,5 @@
 Owner: <谁做的>
-Reviewer: <谁验收，默认 全知全能之神Claude>
+Reviewer: <谁验收，默认 妖精Yu>
 Closes #<issue号>
 
 ## 变更摘要
