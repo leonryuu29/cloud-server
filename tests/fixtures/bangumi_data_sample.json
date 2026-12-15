@@ -1,0 +1,55 @@
+{
+ "siteMeta": {},
+ "items": [
+  {
+   "title": "葬送のフリーレン 第2期",
+   "titleTranslate": {
+    "zh-Hans": [
+     "葬送的芙莉莲 第二季"
+    ]
+   },
+   "type": "tv",
+   "begin": "2026-10-01"
+  },
+  {
+   "title": "薬屋のひとりごと",
+   "titleTranslate": {
+    "zh-Hans": [
+     "药屋少女的呢喃"
+    ]
+   },
+   "type": "tv",
+   "begin": "2023-10-01"
+  },
+  {
+   "title": "SPY×FAMILY Season 3",
+   "titleTranslate": {
+    "zh-Hans": [
+     "间谍过家家 第三季"
+    ]
+   },
+   "type": "tv",
+   "begin": "2026-10-01"
+  },
+  {
+   "title": "転生したら剣でした",
+   "titleTranslate": {
+    "zh-Hans": [
+     "转生成为魔剑"
+    ]
+   },
+   "type": "tv",
+   "begin": "2022-10-01"
+  },
+  {
+   "title": "劇場版 何か",
+   "titleTranslate": {
+    "zh-Hans": [
+     "剧场版"
+    ]
+   },
+   "type": "movie",
+   "begin": "2024-01-01"
+  }
+ ]
+}

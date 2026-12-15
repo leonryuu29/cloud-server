@@ -1,0 +1,114 @@
+[
+ {
+  "airingAt": 1797429600,
+  "episode": 10,
+  "media": {
+   "id": 1,
+   "popularity": 300000,
+   "isAdult": false,
+   "countryOfOrigin": "JP",
+   "title": {
+    "native": "葬送のフリーレン 第2期",
+    "romaji": "Sousou no Frieren 2nd Season"
+   }
+  }
+ },
+ {
+  "airingAt": 1797435000,
+  "episode": 8,
+  "media": {
+   "id": 2,
+   "popularity": 200000,
+   "isAdult": false,
+   "countryOfOrigin": "JP",
+   "title": {
+    "native": "薬屋のひとりごと 第3期",
+    "romaji": "Kusuriya no Hitorigoto 3"
+   }
+  }
+ },
+ {
+  "airingAt": 1797372000,
+  "episode": 10,
+  "media": {
+   "id": 3,
+   "popularity": 500000,
+   "isAdult": false,
+   "countryOfOrigin": "JP",
+   "title": {
+    "native": "SPY×FAMILY Season 3",
+    "romaji": "SPY x FAMILY Season 3"
+   }
+  }
+ },
+ {
+  "airingAt": 1797426000,
+  "episode": 11,
+  "media": {
+   "id": 4,
+   "popularity": 40000,
+   "isAdult": false,
+   "countryOfOrigin": "JP",
+   "title": {
+    "native": "転生したら剣でした 第2期",
+    "romaji": "Tensei shitara Ken deshita 2"
+   }
+  }
+ },
+ {
+  "airingAt": 1797418800,
+  "episode": 3,
+  "media": {
+   "id": 5,
+   "popularity": 100,
+   "isAdult": false,
+   "countryOfOrigin": "JP",
+   "title": {
+    "native": "謎のアニメ",
+    "romaji": "Nazo no Anime"
+   }
+  }
+ },
+ {
+  "airingAt": 1797390000,
+  "episode": 28,
+  "media": {
+   "id": 6,
+   "popularity": 150,
+   "isAdult": false,
+   "countryOfOrigin": "CN",
+   "title": {
+    "native": "绝世战魂 第2季",
+    "romaji": "Jueshi Zhan Hun 2"
+   }
+  }
+ },
+ {
+  "airingAt": 1797350400,
+  "episode": 1,
+  "media": {
+   "id": 7,
+   "popularity": 900,
+   "isAdult": true,
+   "countryOfOrigin": "JP",
+   "title": {
+    "native": "大人向け",
+    "romaji": "Otona"
+   }
+  }
+ },
+ {
+  "airingAt": 1796824800,
+  "episode": 9,
+  "media": {
+   "id": 1,
+   "popularity": 300000,
+   "isAdult": false,
+   "countryOfOrigin": "JP",
+   "title": {
+    "native": "葬送のフリーレン 第2期",
+    "romaji": "Sousou no Frieren 2nd Season"
+   }
+  }
+ }
+]
