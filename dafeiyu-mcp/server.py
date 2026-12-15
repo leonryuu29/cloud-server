@@ -487,6 +487,56 @@ def music_style_card(groups: str, subtitle: str = "") -> str:
     return f"风格地图图片: {out}"
 
 
+import music_weekly  # noqa: E402
+
+
+@mcp.tool()
+def music_weekly_report() -> str:
+    """网易云听歌周报（文字）：本周播放次数和上周对比、最常听的歌和歌手、语种、新上榜/掉出的歌、
+    以及「每日推荐命中率」（过去 7 天推荐的歌里，主人之后真的去听了几首）。数据全部由代码算好。
+    主人问「我这周听了什么」「网易云推荐准不准」时用；做周报图片时先调这个，再调 music_weekly_card。"""
+    return music_weekly.format_weekly(music_weekly.weekly())
+
+
+@mcp.tool()
+def music_weekly_card(headline: str, comment: str = "") -> str:
+    """生成「网易云听歌周报」图片卡片。先调用 music_weekly_report 看数据，再调本工具：
+    headline 一句话标题（概括这周的听歌状态）；comment 大肥鱼的点评（2～3 句，可以说说口味变化、
+    推荐准不准、哪首循环最多）。不要用 emoji。数字、排行、图表都由工具自动填。返回图片路径，请把图片文件发给主人。"""
+    clean = lambda s: "".join(ch for ch in (s or "") if ord(ch) < 0x10000)
+    w = music_weekly.weekly()
+    hr = music_weekly.hit_rate(w)
+    diff = "" if w["prev_total_plays"] is None else f"{w['total_plays'] - w['prev_total_plays']:+d}"
+    now = dt.datetime.now(BERLIN)
+    sections = [("新上榜", "；".join(f"{n} - {a}" for n, a, _ in w["new"][:5]))] if w["new"] else []
+    if w["rec_hits"]:
+        sections.append(("推荐里你真的去听了", "；".join(f"{n} - {a}" for n, a in w["rec_hits"][:5])))
+    if comment.strip():
+        sections.append(("大肥鱼说", clean(comment)))
+    ASTRBOT_TEMP.mkdir(parents=True, exist_ok=True)
+    out = music_card.render(
+        ASTRBOT_TEMP / f"dafeiyu_weekly_{now:%Y%m%d%H%M%S%f}.png",
+        title=f"{now.month}月{now.day}日 听歌周报", subtitle=clean(headline),
+        stats=[("本周播放", str(w["total_plays"])), ("比上周", diff or "-"),
+               ("听了几首", str(w["song_count"])), ("推荐命中", f"{hr}%" if hr is not None else "-")],
+        charts=[("本周最常听的歌手（次）", [(a, p) for a, p in w["top_artists"][:6]]),
+                ("语种分布 %", list(w["lang"].items()))],
+        picks=[(f"{n} - {a}", f"{p} 次") for n, a, p in w["top_songs"][:5]], picks_title="本周循环 Top 5",
+        sections=sections, brand="大肥鱼 · 网易云周报",
+        footer=f"—— 基于 {w['days_of_data']} 天听歌快照 · 大肥鱼")
+    return f"周报卡片: {out}"
+
+
+def _ncm_login_status() -> str:
+    """看 music_snapshot.py 昨晚有没有成功拉到数据：比「登录文件在不在」准。"""
+    st = _load(HOME / "data" / "snapshot_status.json", {})
+    if not (HOME / "netease_session.txt").exists():
+        return "未登录"
+    if not st:
+        return "有效"
+    return "有效" if st.get("ok") else "已过期，重新扫码"
+
+
 @mcp.tool()
 def server_report(comment: str = "") -> str:
     """生成「服务器日报」图片卡：内存/磁盘/CPU/Swap 仪表、AstrBot 和后台任务状态、过去 24 小时每个定时任务有没有按时跑、
@@ -542,8 +592,10 @@ def server_report(comment: str = "") -> str:
     rows = sh("cat /root/dafeiyu-mcp/data/week_record.csv 2>/dev/null | wc -l")
     backup = sh("ls -t /root/backups/astrbot-*.tar.gz 2>/dev/null | head -1 | xargs -r basename").replace("astrbot-", "").replace(".tar.gz", "")
     facts = [("图库存货", f"{pool} 张"), ("24h 报错", f"{errs} 行"), ("听歌快照", f"{max(0, int(rows or 1) - 1)} 行"),
-             ("最近备份", backup or "无"), ("网易云登录", "有效" if (HOME / "netease_session.txt").exists() else "未登录"),
+             ("最近备份", backup or "无"), ("网易云登录", _ncm_login_status()),
              ("自动修复", f"24h {fixes} 次")]
+    if _ncm_login_status() != "有效":
+        services.append(("网易云登录", False, _ncm_login_status()))
     bad = [g[0] for g in gauges if g[1] >= .9] + [s[0] for s in services if not s[1]] + [j[0] + '没发出' for j in jobs if j[2] is False]
     verdict = "一切正常，主人放心" if not bad else "需要注意：" + "、".join(bad)
     now = dt.datetime.now(BERLIN)
