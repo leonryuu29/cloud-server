@@ -2,6 +2,7 @@
 # 一键部署 / 升级大肥鱼工具箱（在服务器上以 root 跑）。
 # 用法（电脑上）：ssh ecs "curl -fsSL --retry 3 https://raw.githubusercontent.com/leonryuu29/cloud-server/main/deploy/install.sh | bash"
 #   指定分支：... | bash -s -- <分支名>
+# 国内服务器连不上 GitHub 时：电脑上先下好源码包 scp 过去，用 TGZ=/路径 指定本地包（见 docs/03）
 # 做的事：下载代码 → 离线测试 → 备份 → 替换 *.py/*.sh → 装 cron（自动更新、追番门铃）→ 重启 AstrBot → MCP 没连上就回滚
 set -euo pipefail
 REF="${1:-main}"
@@ -12,8 +13,13 @@ TS=$(date +%Y%m%d-%H%M%S)
 TMP=$(mktemp -d /tmp/dafeiyu-install-XXXX)
 trap 'rm -rf "$TMP"' EXIT
 
-echo "== 1/6 下载 $REPO@$REF"
-curl -fsSL --retry 3 --retry-delay 5 -o "$TMP/src.tar.gz" "https://codeload.github.com/$REPO/tar.gz/$REF"
+if [ -n "${TGZ:-}" ]; then
+  echo "== 1/6 用本地源码包 $TGZ"
+  cp "$TGZ" "$TMP/src.tar.gz"
+else
+  echo "== 1/6 下载 $REPO@$REF"
+  curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 15 --max-time 120 -o "$TMP/src.tar.gz" "https://codeload.github.com/$REPO/tar.gz/$REF"
+fi
 tar -xzf "$TMP/src.tar.gz" -C "$TMP"
 SRC=$(find "$TMP" -mindepth 1 -maxdepth 1 -type d | head -1)
 test -f "$SRC/dafeiyu-mcp/server.py"
