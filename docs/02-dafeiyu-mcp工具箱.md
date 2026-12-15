@@ -21,7 +21,7 @@
 | `new_emails` | WEB.DE（代收 Gmail）上次之后的新邮件：只认 48 小时内的、一次最多 15 封、加锁、不标已读；电脑端身份只看不推进 | ✅ |
 | `pc_task_add` / `pc_task_status` / `pc_task_report` | **大肥鱼用**：把事交给电脑 / 查进度 / 取完成结果 | ✅ |
 | `pc_task_list` / `pc_task_claim` / `pc_task_done` | **电脑 Codex/Claude 用**（`DAFEIYU_ROLE=pc`）：看任务 / 领取 / 交结果（交完自动叫醒大肥鱼汇报） | ✅ |
-| `anime_today` / `anime_follow` / `anime_unfollow` | **追番**：今天（德国日期）在追的番有没有更新 + 今日热门（按 B 站追番人数）；加/删在追（在 B 站前后两周的放送表里找）。数据来自 B 站番剧时间表，缓存 6 小时 | 新 |
+| `anime_today` / `anime_follow` / `anime_unfollow` | **追番**：今天（德国日期）在追的番有没有更新 + 今日热门（按 AniList 人气）；加/删在追（在这一周的日本番放送表里找，中文名/日文名/罗马音都行）。放送表来自 AniList，中文名来自 bangumi-data | 新 |
 
 ## 网易云
 - 账号 （网易云账号），扫码登录一次，登录态 `netease_session.txt`（600），**只读**：每日推荐、听歌排行、我喜欢
@@ -34,8 +34,9 @@
 - **数据采集**：`music_snapshot.py` 每天德国 23:10 存一份「最近一周排行」和「每日推荐」到 `data/*.csv`，给以后的 pandas 口味周报用
 
 ## 追番
-- 数据：B 站番剧时间表 `api.bilibili.com/pgc/web/timeline?types=1&before=6&after=6`（前后 6 天每一集的上线时间戳），不用登录；缓存 `anime_timeline.json` 6 小时，拉不到就用旧缓存。「今天」按德国时间换算每集的上线时间
-- 为什么不用 Bangumi：北京服务器上 api.bgm.tv DNS 被污染、直连 IP 也被 TLS 重置（2026-12-15 实测），国内访问不了。代价是只能追 B 站上有的番，编号是 B 站 season_id
+- 放送表：AniList GraphQL `graphql.anilist.co`（前 2 天到后 7 天每一集的播出时间 airingAt + 集数，只留日本、非成人），缓存 `anime_schedule.json` 6 小时，拉不到用旧缓存。「今天」按德国时间换算
+- 中文名：bangumi-data（`cdn.jsdelivr.net/npm/bangumi-data@0.3/dist/data.json`，约 8MB）每周拉一次，做成「日文名 → 中文名」对照表 `anime_names.json`；对不上的（约两成，多是儿童番/长寿番）显示日文名
+- 为什么是这两个（2026-12-15 北京服务器实测）：Bangumi（api.bgm.tv）被墙；B 站时间表在大陆几乎没有日本新番；MyAnimeList（Jikan）超时。番剧编号是 AniList media id
 - 在追列表：`anime_follow.json`（加文件锁），用 `anime_follow` / `anime_unfollow` 改
 - 星期按德国日期算（日本深夜档 ≈ 德国当天下午，所以对得上）
 - **追番门铃** `anime_bell.py`（不是 MCP 工具，cron `deploy/dafeiyu-anime`）：德国 18 点看一眼，今天有在追的番更新才叫醒「今日新番」任务，没有就不花 token；一天只叫一次
